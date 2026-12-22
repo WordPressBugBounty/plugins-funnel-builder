@@ -66,7 +66,7 @@ foreach ( array( 'get_cookie', 'get_url_parameter' ) as $wf_data_tag_code ) {
 		'wf_' . $wf_data_tag_code,
 		static function ( $attr = array() ) use ( $wf_data_tag_code ) {
 			/** Same escaping as the real handler: these are cookie / query values. */
-			return esc_html( (string) BWF_Data_Tags::get_instance()->{$wf_data_tag_code}( $attr ) );
+			return esc_html( WFFN_Common::encode_shortcode_brackets( (string) BWF_Data_Tags::get_instance()->{$wf_data_tag_code}( $attr ) ) );
 		}
 	);
 }

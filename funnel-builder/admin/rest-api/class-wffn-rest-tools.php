@@ -228,7 +228,7 @@ if ( ! class_exists( 'WFFN_REST_Tools' ) ) {
 						'slug' => 'index_past_order',
 						'prop' => 'disabled',
 					);
-					$index_orders['desc'] .= sprintf( '</br>%s <a href="%s">%s</a> </li>', __( 'Indexing has been completed. If you need to restart the indexing process, ', 'funnel-builder' ), admin_url( 'admin.php?page=bwf&path=/settings/tools&bwf_index_clean=yes' ), __( 'Click here', 'funnel-builder' ) );
+					$index_orders['desc'] .= sprintf( '</br>%s <a href="%s">%s</a> </li>', __( 'Indexing has been completed. If you need to restart the indexing process, ', 'funnel-builder' ), wp_nonce_url( admin_url( 'admin.php?page=bwf&path=/settings/tools&bwf_index_clean=yes' ), 'bwf_index_clean', '_bwf_index_nonce' ), __( 'Click here', 'funnel-builder' ) );
 
 				} else {
 					$index_orders['cta'] = array(

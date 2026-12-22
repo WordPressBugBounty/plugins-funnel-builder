@@ -167,7 +167,9 @@ if ( ! class_exists( 'WFACP_Template_loader' ) ) {
 			global $post;
 			if ( WFACP_Common::is_checkout_process() ) {
 				$post_id = isset( $_REQUEST['_wfacp_post_id'] ) ? absint( wp_unslash( $_REQUEST['_wfacp_post_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, FunnelBuilder.CodeAnalysis.FunnelBuilderSpecific.MissingCapabilityCheck -- Checkout process post ID retrieval
-				$post    = get_post( $post_id );
+				if ( WFACP_Common::is_checkout_post_accessible( $post_id ) ) {
+					$post = get_post( $post_id );
+				}
 			}
 
 			$post = apply_filters( 'wfacp_post', $post );

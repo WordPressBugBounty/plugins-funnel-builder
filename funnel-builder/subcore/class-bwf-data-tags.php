@@ -25,7 +25,7 @@ if ( ! class_exists( 'BWF_Data_Tags' ) ) {
 				add_shortcode(
 					'wf_' . $code,
 					function ( $atts = array() ) use ( $code ) {
-						return esc_html( (string) call_user_func( array( $this, $code ), $atts ) );
+						return esc_html( WFFN_Common::encode_shortcode_brackets( (string) call_user_func( array( $this, $code ), $atts ) ) );
 					}
 				);
 			}
@@ -79,7 +79,7 @@ if ( ! class_exists( 'BWF_Data_Tags' ) ) {
 				$data = isset( $_GET[ $key ] ) ? bwf_clean( wp_unslash( $_GET[ $key ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Reading URL parameter for display, nonce verification not required Also: input sanitized via a recursive sanitize_text_field() wrapper on this line.
 			}
 
-			return esc_html( $data );
+			return esc_html( WFFN_Common::encode_shortcode_brackets( $data ) );
 		}
 
 		public function get_url_parameter( $attr ) {
@@ -95,7 +95,7 @@ if ( ! class_exists( 'BWF_Data_Tags' ) ) {
 				return '';
 			}
 
-			return esc_html( isset( $_GET[ $attr['key'] ] ) ? bwf_clean( wp_unslash( $_GET[ $attr['key'] ] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Reading URL parameter for display, nonce verification not required Also: input sanitized via a recursive sanitize_text_field() wrapper on this line.
+			return esc_html( WFFN_Common::encode_shortcode_brackets( isset( $_GET[ $attr['key'] ] ) ? bwf_clean( wp_unslash( $_GET[ $attr['key'] ] ) ) : '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Reading URL parameter for display, nonce verification not required Also: input sanitized via a recursive sanitize_text_field() wrapper on this line.
 		}
 	}
 

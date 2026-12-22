@@ -29,7 +29,26 @@ if ( ! class_exists( 'WFFN_Gutenberg_Importer' ) ) {
 
 				$content = $post_content;
 				foreach ( $meta_data as $meta_key => $meta_value ) {
-					update_post_meta( $module_id, $meta_key, trim( $meta_value ) );
+					if ( ! is_scalar( $meta_value ) ) {
+						continue;
+					}
+					$meta_value = trim( (string) $meta_value );
+
+					if ( '_thumbnail_id' === $meta_key && ( ! ctype_digit( $meta_value ) || 0 === (int) $meta_value ) ) {
+						continue;
+					}
+
+					// Validate _elementor_data the same way the Elementor importer does.
+					if ( '_elementor_data' === $meta_key ) {
+						$decoded = json_decode( $meta_value, true );
+						if ( ! is_array( $decoded ) ) {
+							continue;
+						}
+						$decoded    = WFFN_Content_Validator::validate_elementor_content( $decoded );
+						$meta_value = wp_slash( wp_json_encode( $decoded ) );
+					}
+
+					update_post_meta( $module_id, $meta_key, $meta_value );
 				}
 			}
 			$post               = get_post( $module_id );

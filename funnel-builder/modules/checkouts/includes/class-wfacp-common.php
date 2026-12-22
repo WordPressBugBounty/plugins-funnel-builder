@@ -252,6 +252,9 @@ if ( ! class_exists( 'WFACP_Common' ) ) {
 		 * @param $wfacp_id
 		 */
 		private static function initTemplateLoader( $wfacp_id ) {
+			if ( ! self::is_checkout_post_accessible( $wfacp_id ) ) {
+				return;
+			}
 			self::set_id( $wfacp_id );
 			$instances = WFACP_Core()->template_loader->load_template( $wfacp_id );
 			if ( ! is_null( $instances ) ) {
@@ -879,7 +882,7 @@ if ( ! class_exists( 'WFACP_Common' ) ) {
 			 * default branch of that method, and still arrive here fully resolved.
 			 */
 			$args['input_class'][] = 'wfacp_hidden_field';
-			$field                 = '<input type="' . esc_attr( $args['type'] ) . '" class="input-hidden ' . esc_attr( implode( ' ', $args['input_class'] ) ) . '" name="' . esc_attr( $key ) . '" id="' . esc_attr( $args['id'] ) . '" placeholder="' . esc_attr( $args['placeholder'] ) . '"  value="' . esc_attr( is_string( $value ) && ! empty( $value ) ? $value : '' ) . '"  />';
+			$field                 = '<input type="' . esc_attr( $args['type'] ) . '" class="input-hidden ' . esc_attr( implode( ' ', $args['input_class'] ) ) . '" name="' . esc_attr( $key ) . '" id="' . esc_attr( $args['id'] ) . '" placeholder="' . esc_attr( $args['placeholder'] ) . '"  value="' . WFFN_Common::encode_shortcode_brackets( esc_attr( is_string( $value ) && ! empty( $value ) ? $value : '' ) ) . '"  />';
 
 			return $field;
 		}
@@ -2104,9 +2107,21 @@ if ( ! class_exists( 'WFACP_Common' ) ) {
 				'city'       => '/^(?=.*\p{L})[^' . $refused . '@]+$/u',
 				'state'      => $address,
 				'phone'      => '/^(?=(?:\D*\d){5})[\p{Zs}\d#_\-+\/().]+$/u',
+				'username'   => '/^[^<>\[\]]+$/u',
 			);
 
 			return apply_filters( 'wfacp_field_character_rules', $rules );
+		}
+
+		/**
+		 * Strip markup and shortcode brackets from a login username. Usernames and emails never hold them.
+		 *
+		 * @param string $username Submitted username or email.
+		 *
+		 * @return string
+		 */
+		public static function sanitize_login_username( $username ) {
+			return str_replace( array( '<', '>', '[', ']' ), '', (string) $username );
 		}
 
 		/**

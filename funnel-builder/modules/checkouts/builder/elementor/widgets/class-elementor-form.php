@@ -204,7 +204,7 @@ if ( ! class_exists( 'El_WFACP_Form_Widget' ) ) {
 
 				$options = apply_filters( 'wfacp_widget_fields_classes', $options, $field, $this->get_class_options() );
 
-				$this->add_select( 'wfacp_' . $template_slug . '_' . $field_key . '_field', $field['label'], $options, $field_default_cls );
+				$this->add_select( 'wfacp_' . $template_slug . '_' . $field_key . '_field', esc_html( $field['label'] ), $options, $field_default_cls );
 
 			}
 		}
@@ -1610,7 +1610,7 @@ if ( ! class_exists( 'El_WFACP_Form_Widget' ) ) {
 					if ( in_array( $field_key, $skipKey ) ) {
 						continue;
 					}
-					$this->add_text( 'wfacp_' . $template_slug . '_' . $field_key . '_field_class', $field['label'], '', array(), '', '', 'Custom Class' ); // phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- Dynamic field label from WooCommerce
+					$this->add_text( 'wfacp_' . $template_slug . '_' . $field_key . '_field_class', esc_html( $field['label'] ), '', array(), '', '', 'Custom Class' ); // phpcs:ignore WordPress.WP.I18n.NonSingularStringLiteralText -- Dynamic field label from WooCommerce
 
 				}
 			}

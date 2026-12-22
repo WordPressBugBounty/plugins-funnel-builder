@@ -1183,6 +1183,7 @@ if ( ! class_exists( 'WFACP_Template_Common' ) ) {
 						if ( empty( $message ) || false !== strpos( $message, 'wc-forward' ) ) {
 							continue;
 						}
+						$message = WFFN_Common::encode_shortcode_brackets( $message );
 
 						$class = '';
 						if ( false !== strpos( $message, 'Coupon code applied' ) ) {

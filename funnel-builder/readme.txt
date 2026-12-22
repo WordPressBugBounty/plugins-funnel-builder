@@ -4,8 +4,8 @@ Tags: woocommerce checkout, checkout, funnel builder, order bump, upsell
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.20.0.1
-License: GPLv3
+Stable tag: 3.20.0.2
+License: GPLv3 
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
 Create high-converting WooCommerce checkout pages, thank you pages & sales funnels with the highest-rated WordPress funnel builder.
@@ -35,6 +35,7 @@ Use FunnelKit's Funnel Builder to create:
 * Beautiful sales/landing pages
 * Highly targeted order bumps (Pro)
 * Rule-based one-click upsell offers (Pro)
+* Product bundles, including fixed bundles and frequently bought together
 * Custom thank you or order confirmation pages
 * Lead generation and opt-in confirmation pages
 
@@ -90,6 +91,15 @@ https://www.youtube.com/watch?v=brVUsOAblKw
 **Truly Flexible WooCommerce Checkout Field Editor**
 
 Take control of your WooCommerce checkout form. Edit, reorder and rearrange the existing checkout fields and sections by dragging them, and reposition fields like email and phone that WooCommerce places poorly by default, so you capture them earlier in the form. Remove the fields you don't need.
+
+**Product Bundles: Fixed Bundles & Frequently Bought Together**
+
+Raise your order value on the product page, before shoppers reach the checkout. Two bundle types are included free:
+
+* **Fixed Bundles:** Sell a ready-made kit or gift set at one discounted price, added to the cart in one click.
+* **Frequently Bought Together:** Show add-ons that go with the product. Pick them yourself or pull them from its cross-sells and upsells, then discount the add-ons, the entire bundle, or nothing.
+
+Shoppers choose options like size and color inside the bundle box, and you match it to your brand with four styles and a live preview.
 
 **Opt-in & Sales Pages**
 
@@ -328,7 +338,11 @@ No. Recent releases specifically optimized checkout performance: redundant total
 
 = Is there a free version of the checkout plugin? =
 
-Yes. FunnelKit Lite includes lead gen, sales funnels, customizable WooCommerce store checkout pages, the checkout field editor, thank you page templates, opt-in and sales pages, and the performance dashboard. Order bumps, one-click upsells, A/B testing, and detailed analytics are Pro features.
+Yes. FunnelKit Lite includes lead gen, sales funnels, customizable WooCommerce store checkout pages, the checkout field editor, fixed bundles and frequently bought together offers, thank you page templates, opt-in and sales pages, and the performance dashboard. Order bumps, one-click upsells, A/B testing, and detailed analytics are Pro features.
+
+= Can I create WooCommerce product bundles for free? =
+
+Yes. The free version includes two bundle types. Fixed Bundles sell a ready-made set of products as one offer, and Frequently Bought Together shows add-ons for the product a shopper is viewing. You choose which product pages show each bundle, set the discount, style the box and check it in a live preview before you activate it. Quantity Breaks, Mix and Match, and bundle analytics need Bundles Pro.
 
 = Do I need the Pro version? =
 
@@ -417,6 +431,12 @@ Reach our [Support Team](https://funnelkit.com/support/). We answer questions on
 4. Start creating Funnels.
 
 == Change log ==
+
+
+= 3.20.0.2 =
+* Improved: Checkout: Improved WooCommerce notice display and country field behaviour on the checkout page.
+* Improved: Funnel: Updated compatibility with Divi 5 and Elementor.
+* Improved: Other minor improvements.
 
 = 3.20.0.1 =
 * Improved: Bundles: Compatibility with the OceanWP theme on Bundles Product Page. (#372)

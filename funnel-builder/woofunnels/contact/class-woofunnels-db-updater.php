@@ -1120,7 +1120,7 @@ if ( ! class_exists( 'WooFunnels_DB_Updater' ) ) {
 		 *
 		 */
 		public function maybe_clean_indexing() {
-			if ( 1 === did_action( 'admin_head' ) && current_user_can( 'manage_options' ) && 'yes' === filter_input( INPUT_GET, 'bwf_index_clean', FILTER_UNSAFE_RAW ) ) { //phpcs:ignore
+			if ( 1 === did_action( 'admin_head' ) && current_user_can( 'manage_options' ) && 'yes' === filter_input( INPUT_GET, 'bwf_index_clean', FILTER_UNSAFE_RAW ) && isset( $_GET['_bwf_index_nonce'] ) && wp_verify_nonce( sanitize_key( wp_unslash( $_GET['_bwf_index_nonce'] ) ), 'bwf_index_clean' ) ) { //phpcs:ignore
 				$this->reset_indexing_data();
 			}
 			$this->bwf_maybe_restart_indexing();

@@ -642,55 +642,57 @@ if ( ! class_exists( 'WooFunnels_OptIn_Manager' ) ) {
 			// Track script generation time (similar to WooCommerce Tracker)
 			$data['snapshot_generation_time'] = microtime( true ) - $start_time;
 
-			// Send data to server
+			// Send once per run. No rate limit or backoff: the opt-in and the daily schedule decide how often data is sent.
 			if ( ! empty( $data ) ) {
 				try {
-					WooFunnels_API::post_tracking_data( $data );
+					$response = WooFunnels_API::post_tracking_data( $data );
 
-					// Clean up saved data from options table after successful send
-					if ( class_exists( 'WooFunnels_Usage_Registry' ) ) {
-						$collectors = WooFunnels_Usage_Registry::get_collectors();
-						foreach ( array_keys( $collectors ) as $plugin_id ) {
-							$collector = WooFunnels_Usage_Registry::get_collector( $plugin_id );
-							if ( $collector && method_exists( $collector, 'get_option_key' ) ) {
-								try {
-									$option_key = $collector->get_option_key();
-									delete_option( $option_key );
-								} catch ( Throwable $e ) {
-									// Silently continue if cleanup fails
-								}
-							}
-						}
+					// Clean up saved data only after the server accepted it (2xx).
+					// On failure the data stays in the options table for the next attempt.
+					if ( self::is_accepted_response( $response ) ) {
+						self::cleanup_collector_options();
 					}
 				} catch ( Throwable $e ) {
 					// If sending fails, data remains in options table for next attempt
 					// Error is silently caught to prevent breaking usage collection
 				}
 			}
+		}
 
-			// Post data to API
-			if ( class_exists( 'WooFunnels_API' ) ) {
-				WooFunnels_API::post_tracking_data( $data );
+		/**
+		 * Delete the per-collector options saved by the async collection step.
+		 */
+		protected static function cleanup_collector_options() {
+			if ( ! class_exists( 'WooFunnels_Usage_Registry' ) ) {
+				return;
 			}
-
-			// Clean up saved data from options table after sending
-			// This prevents stale data accumulation
-			if ( class_exists( 'WooFunnels_Usage_Registry' ) ) {
-				$collectors = WooFunnels_Usage_Registry::get_collectors();
-				foreach ( $collectors as $plugin_id => $collector_info ) {
-					$collector = WooFunnels_Usage_Registry::get_collector( $plugin_id );
-					if ( $collector && method_exists( $collector, 'get_option_key' ) ) {
-						try {
-							$option_key = $collector->get_option_key();
-							if ( ! empty( $option_key ) ) {
-								delete_option( $option_key );
-							}
-						} catch ( Throwable $e ) {
-							// Silently continue if cleanup fails
+			$collectors = WooFunnels_Usage_Registry::get_collectors();
+			foreach ( array_keys( $collectors ) as $plugin_id ) {
+				$collector = WooFunnels_Usage_Registry::get_collector( $plugin_id );
+				if ( $collector && method_exists( $collector, 'get_option_key' ) ) {
+					try {
+						$option_key = $collector->get_option_key();
+						if ( ! empty( $option_key ) ) {
+							delete_option( $option_key );
 						}
+					} catch ( Throwable $e ) {
+						// Silently continue if cleanup fails
 					}
 				}
 			}
+		}
+
+		/**
+		 * Whether the track server accepted a send.
+		 *
+		 * @param array|WP_Error|null $response
+		 *
+		 * @return bool true when the server answered 2xx
+		 */
+		public static function is_accepted_response( $response ) {
+			$code = is_array( $response ) ? (int) wp_remote_retrieve_response_code( $response ) : 0;
+
+			return $code >= 200 && $code < 300;
 		}
 
 		/**
@@ -772,15 +774,47 @@ if ( ! class_exists( 'WooFunnels_OptIn_Manager' ) ) {
 			return apply_filters( 'buildwoofunnels_optin_allowed', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- established public hook name shipped for years; integrations and site snippets hook it, so renaming is a breaking change.
 		}
 
+		/**
+		 * Build the opt-in payload. Only the listed fields are sent, each cut to 255 bytes.
+		 *
+		 * @param array  $post
+		 * @param string $domain
+		 * @param string $ip
+		 *
+		 * @return array
+		 */
+		public static function build_optin_payload( $post, $domain, $ip ) {
+			$post             = is_array( $post ) ? $post : array();
+			$post['domain']   = $domain;
+			$post['ip']       = $ip;
+			$allowed          = array( 'status', 'domain', 'ip', 'email', 'product', 'ref' );
+			$payload          = array();
+			foreach ( $allowed as $key ) {
+				if ( ! isset( $post[ $key ] ) || ! is_scalar( $post[ $key ] ) ) {
+					continue;
+				}
+				$value = trim( (string) $post[ $key ] );
+				if ( strlen( $value ) > 255 ) {
+					$value = function_exists( 'mb_strcut' ) ? mb_strcut( $value, 0, 255, 'UTF-8' ) : substr( $value, 0, 255 );
+				}
+				$payload[ $key ] = $value;
+			}
+
+			return $payload;
+		}
+
 		public static function woofunnelso_optin_call() {
 			check_ajax_referer( 'bwf_secure_key' );
-			if ( is_array( $_POST ) && count( $_POST ) > 0 ) {
-				$_POST['domain'] = home_url();
-				$_POST['ip']     = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- REMOTE_ADDR is IP address, wp_unslash is safe
-				WooFunnels_API::post_optin_data( $_POST );
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_send_json_error( array( 'message' => 'forbidden' ), 403 );
+			}
+			if ( is_array( $_POST ) && count( $_POST ) > 0 ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce already verified with check_ajax_referer
+				$ip      = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- REMOTE_ADDR is IP address, wp_unslash is safe
+				$payload = self::build_optin_payload( wp_unslash( $_POST ), home_url(), $ip ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- verified above, fields filtered in build_optin_payload
+				WooFunnels_API::post_optin_data( $payload );
 
 				/** scheduling track call when success */
-				if ( isset( $_POST['status'] ) && 'yes' === sanitize_text_field( wp_unslash( $_POST['status'] ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce already verified with check_ajax_referer
+				if ( isset( $payload['status'] ) && 'yes' === $payload['status'] ) {
 					wp_schedule_single_event( time() + 2, 'woofunnels_optin_success_track_scheduled' );
 				}
 			}
@@ -794,6 +828,9 @@ if ( ! class_exists( 'WooFunnels_OptIn_Manager' ) ) {
 		 * Callback function to run on schedule hook (opt-in success)
 		 */
 		public static function optin_track_usage() {
+			if ( ! self::should_track() ) {
+				return;
+			}
 			/** update week day for tracking */
 			$track_week_day = gmdate( 'w' );
 			update_option( 'woofunnels_track_day', $track_week_day, false );

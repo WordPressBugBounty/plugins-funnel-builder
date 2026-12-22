@@ -120,6 +120,9 @@ if ( ! class_exists( 'WFACP_Template_Importer' ) ) {
 			if ( empty( $template_id ) || empty( $builder ) ) {
 				return '';
 			}
+			if ( ! is_string( $builder ) || ! preg_match( '/^[a-z0-9_-]{1,32}$/', $builder ) || ! is_string( $template_id ) || ! preg_match( '/^[a-zA-Z0-9_-]{1,128}$/', $template_id ) ) {
+				return array( 'error' => __( 'Invalid template request. Please contact support.', 'funnel-builder' ) );
+			}
 			$funnel_step = 'wc_checkout';
 
 			$safe_builder     = sanitize_file_name( $builder );
@@ -163,32 +166,59 @@ if ( ! class_exists( 'WFACP_Template_Importer' ) ) {
 				$requestBody['elementor_atomic']    = WFFN_Common::is_elementor_atomic_active() ? 'active' : 'inactive';
 			}
 
+			/** Same payload without the license key, for logging. */
+			$loggable_body = $requestBody;
+			if ( ! empty( $loggable_body['license'] ) ) {
+				$loggable_body['license'] = '***redacted***';
+			}
+			$loggable_body = wp_json_encode( $loggable_body );
+
 			$requestBody  = wp_json_encode( $requestBody );
 			$endpoint_url = $this->get_template_api_url();
 
+			require_once WFFN_PLUGIN_DIR . '/includes/class-wffn-content-validator.php'; //phpcs:ignore WordPressVIPMinimum.Files.IncludingFile.UsingCustomConstant
+			WFFN_Content_Validator::register_http_guard();
+			WFFN_Content_Validator::begin_import();
 			$response = wp_remote_post(
 				$endpoint_url,
 				array(
-					'body'    => $requestBody,
-					'timeout' => 30, // phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- Template import requires longer timeout for large files
-				'headers'     => array(
-					'content-type' => 'application/json',
-				),
+					'body'                => $requestBody,
+					'timeout'             => 30, // phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- Template import requires longer timeout for large files
+					'sslverify'           => true,
+					'reject_unsafe_urls'  => true,
+					'redirection'         => 0,
+					'limit_response_size' => 5 * 1024 * 1024,
+					'headers'             => array(
+						'content-type' => 'application/json',
+					),
 				)
 			);
-			BWF_Logger::get_instance()->log( 'Import $requestBody: ' . print_r( $requestBody, true ), 'wffn_template_import' ); //phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
+			WFFN_Content_Validator::end_import();
+
+			BWF_Logger::get_instance()->log( 'Import $requestBody: ' . $loggable_body, 'wffn_template_import' );
 			if ( $response instanceof WP_Error ) {
 				return false;
 			}
 
-			$response = json_decode( $response['body'], true );
+			$body = wp_remote_retrieve_body( $response );
+			if ( strlen( $body ) > 5 * 1024 * 1024 ) {
+				return array( 'error' => __( 'Template response is too large to process.', 'funnel-builder' ) );
+			}
+
+			$response = json_decode( $body, true );
 			if ( ! is_array( $response ) ) {
 				return array( 'error' => __( 'It seems we are unable to import this template from the cloud library. Please contact support.', 'funnel-builder' ) );
 			}
+
+			$alien_count = WFFN_Content_Validator::sanitize_response_urls( $response );
+			if ( $alien_count >= WFFN_Content_Validator::get_alien_url_threshold() ) {
+				return array( 'error' => __( 'We are unable to import this template. Please contact support.', 'funnel-builder' ) );
+			}
+
 			if ( isset( $response['error'] ) ) {
 				return array( 'error' => self::get_error_message( $response['error'] ) );
 			}
-			$checkout_data = $response[ $funnel_step ];
+			$checkout_data = isset( $response[ $funnel_step ] ) ? $response[ $funnel_step ] : '';
 
 			if ( empty( $checkout_data ) ) {
 				return array( 'error' => __( 'No Template found', 'funnel-builder' ) );

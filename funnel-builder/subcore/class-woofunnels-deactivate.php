@@ -167,8 +167,15 @@ if ( ! class_exists( 'WooFunnels_Deactivate' ) ) {
 				}
 				$reason_id = isset( $_POST['reason_id'] ) ? sanitize_text_field( wp_unslash( $_POST['reason_id'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verification handled by AJAX system
 
-				// No reason given (e.g. skipped) - don't phone home.
-				if ( '' === $reason_id ) {
+				// No reason given (e.g. skipped) or not one of the reasons the modal offers - don't phone home.
+				if ( empty( self::$deactivation_str ) ) {
+					self::load_all_str();
+				}
+				$allowed_ids = array();
+				foreach ( self::deactivate_options()['default'] as $option ) {
+					$allowed_ids[] = (string) $option['id'];
+				}
+				if ( '' === $reason_id || ! in_array( $reason_id, $allowed_ids, true ) ) {
 					wp_send_json_error();
 				}
 
@@ -176,12 +183,20 @@ if ( ! class_exists( 'WooFunnels_Deactivate' ) ) {
 
 				$reason = array(
 					'id'   => $reason_id,
-					'info' => substr( $reason_info, 0, 128 ),
+					'info' => function_exists( 'mb_substr' ) ? mb_substr( $reason_info, 0, 128 ) : substr( $reason_info, 0, 128 ),
 				);
 
-				$installed       = WooFunnels_addons::get_installed_plugins();
-				$version         = 'NA';
 				$plugin_basename = isset( $_POST['plugin_basename'] ) ? bwf_clean( wp_unslash( $_POST['plugin_basename'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- input sanitized via a recursive sanitize_text_field() wrapper on this line.
+				if ( ! function_exists( 'get_plugins' ) ) {
+					require_once ABSPATH . 'wp-admin/includes/plugin.php';
+				}
+				// Only a plugin that is actually installed can be reported.
+				if ( ! is_string( $plugin_basename ) || ! array_key_exists( $plugin_basename, get_plugins() ) ) {
+					wp_send_json_error();
+				}
+
+				$installed = WooFunnels_addons::get_installed_plugins();
+				$version   = 'NA';
 
 				if ( $installed && count( $installed ) > 0 ) {
 					foreach ( $installed as $key => $inst ) {

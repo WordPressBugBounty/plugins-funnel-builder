@@ -264,6 +264,17 @@ if ( ! class_exists( 'WFACP_Common_Helper' ) ) {
 			return false;
 		}
 
+		/**
+		 * Only published checkouts, or drafts the current user can edit, may be loaded from a request id.
+		 *
+		 * @param int $post_id
+		 *
+		 * @return bool
+		 */
+		public static function is_checkout_post_accessible( $post_id ) {
+			return 'publish' === get_post_status( $post_id ) || current_user_can( 'edit_post', $post_id );
+		}
+
 		public static function unset_blank_keys_old( $data_array ) {
 
 			foreach ( $data_array as $key => $value ) {

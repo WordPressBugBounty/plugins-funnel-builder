@@ -138,7 +138,10 @@ remove_filter( 'woocommerce_get_checkout_url', array( WFACP_Core()->public, 'woo
 		global $wp;
 		$order_for_summary = null;
 		if ( ! empty( $wp->query_vars['order-pay'] ) ) {
-			$order_for_summary = wc_get_order( absint( $wp->query_vars['order-pay'] ) );
+			$wfacp_candidate_order = wc_get_order( absint( $wp->query_vars['order-pay'] ) );
+			if ( $wfacp_candidate_order instanceof WC_Order && ( current_user_can( 'view_order', $wfacp_candidate_order->get_id() ) || current_user_can( 'manage_woocommerce' ) ) ) {
+				$order_for_summary = $wfacp_candidate_order;
+			}
 		}
 
 		echo $prefix; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- assembled order-pay markup containing form controls (B0 register).

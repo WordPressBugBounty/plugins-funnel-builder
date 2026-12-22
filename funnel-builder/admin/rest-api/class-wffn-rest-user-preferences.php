@@ -127,6 +127,42 @@ if ( ! class_exists( 'WFFN_REST_Global_Settings' ) ) {
 			return call_user_func( array( $this, $action ), $request );
 		}
 
+		/**
+		 * Plugins the /activate_plugin route may install or activate, as basename => wordpress.org slug.
+		 * Built from the announcement product list plus the plugins the admin UI offers.
+		 * Extend with the `fk_activate_plugin_allowlist` filter.
+		 *
+		 * @return array<string,string>
+		 */
+		public static function get_activatable_plugins() {
+			$list = array(
+				'woocommerce/woocommerce.php'               => 'woocommerce',
+				'wp-marketing-automations/wp-marketing-automations.php' => 'wp-marketing-automations',
+				'wp-marketing-automations-pro/wp-marketing-automations-pro.php' => 'wp-marketing-automations-pro',
+				'funnelkit-payment-gateway-square-for-woocommerce/funnelkit-square.php' => 'funnelkit-payment-gateway-square-for-woocommerce',
+				'sublium-subscriptions-for-woocommerce/sublium-subscriptions-for-woocommerce.php' => 'sublium-subscriptions-for-woocommerce',
+			);
+			if ( class_exists( 'WFFN_REST_Announcements' ) ) {
+				foreach ( WFFN_REST_Announcements::get_products() as $product ) {
+					if ( ! empty( $product['init'] ) && ! empty( $product['slug'] ) ) {
+						$list[ $product['init'] ] = $product['slug'];
+					}
+				}
+			} else {
+				$list['cart-for-woocommerce/plugin.php']                                                     = 'cart-for-woocommerce';
+				$list['funnelkit-stripe-woo-payment-gateway/funnelkit-stripe-woo-payment-gateway.php'] = 'funnelkit-stripe-woo-payment-gateway';
+			}
+
+			/**
+			 * Plugins the activate_plugin REST route accepts.
+			 *
+			 * @param array $list basename => slug.
+			 */
+			$list = apply_filters( 'fk_activate_plugin_allowlist', $list );
+
+			return is_array( $list ) ? $list : array();
+		}
+
 		public function activate_plugin( WP_REST_Request $request ) {
 			if ( ! function_exists( 'activate_plugin' ) ) {
 				include_once ABSPATH . 'wp-admin/includes/plugin.php';
@@ -143,7 +179,14 @@ if ( ! class_exists( 'WFFN_REST_Global_Settings' ) ) {
 
 			$plugin_basename = $request->get_param( 'basename' );
 			$plugin_slug     = $request->get_param( 'slug' );
-			$plugin_status   = WFFN_Common::get_plugin_status( $plugin_basename );
+
+			// Only FunnelKit's own products (and WooCommerce) can be installed or activated from here.
+			$allowlist = self::get_activatable_plugins();
+			if ( ! is_string( $plugin_basename ) || ! isset( $allowlist[ $plugin_basename ] ) || ( '' !== (string) $plugin_slug && $allowlist[ $plugin_basename ] !== $plugin_slug ) ) {
+				return rest_ensure_response( $resp );
+			}
+
+			$plugin_status = WFFN_Common::get_plugin_status( $plugin_basename );
 			if ( $plugin_status === 'install' && $plugin_slug !== '' ) {
 				$install_plugin = WFFN_Common::install_plugin( $plugin_slug );
 				if ( isset( $install_plugin['status'] ) && $install_plugin['status'] === false ) {

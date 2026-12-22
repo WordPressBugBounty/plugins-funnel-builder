@@ -331,20 +331,73 @@ if ( ! class_exists( 'WooFunnels_Dashboard' ) ) {
 			return apply_filters( 'bwf_fb_templates', get_option( '_bwf_fb_templates' ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- bwf_/fk_ is the established WooFunnels framework prefix, below PCP's 4-char/frequency detection floor; public API consumed across the FunnelKit plugin family.
 		}
 
+		/**
+		 * Host for template catalogue asset URLs.
+		 */
+		const CATALOG_ASSET_HOST = 'd3ldyx3r2ad3ic.cloudfront.net';
+
+		/**
+		 * Validate the remote template catalogue.
+		 *
+		 * @param mixed $data
+		 *
+		 * @return array|false false when $data is not an array
+		 */
+		public static function validate_catalog( $data ) {
+			if ( ! is_array( $data ) ) {
+				return false;
+			}
+			$out = array();
+			foreach ( $data as $key => $value ) {
+				if ( ! is_array( $value ) ) {
+					continue;
+				}
+				$out[ $key ] = self::validate_catalog_node( $value, 0 );
+			}
+
+			return $out;
+		}
+
+		protected static function validate_catalog_node( $node, $depth ) {
+			if ( $depth > 8 ) {
+				return array();
+			}
+			foreach ( $node as $key => $value ) {
+				if ( is_array( $value ) ) {
+					$node[ $key ] = self::validate_catalog_node( $value, $depth + 1 );
+					continue;
+				}
+				if ( ! in_array( $key, array( 'thumbnail', 'preview_url', 'image' ), true ) || '' === $value || null === $value ) {
+					continue;
+				}
+				$parts = is_string( $value ) ? parse_url( trim( $value ) ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url
+				if ( ! is_array( $parts ) || ! isset( $parts['scheme'], $parts['host'] ) || 'https' !== strtolower( $parts['scheme'] ) || isset( $parts['user'] ) || isset( $parts['pass'] ) || self::CATALOG_ASSET_HOST !== strtolower( $parts['host'] ) ) {
+					$node[ $key ] = '';
+				}
+			}
+
+			return $node;
+		}
+
 		public static function get_remote_templates() {
 			$json_templates = [];
 			$endpoint_url   = self::get_template_api_url();
 			$request_args   = array(
-				'timeout'   => 30, //phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout
-				'sslverify' => false
+				'timeout'             => 30, //phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout
+				'sslverify'           => true,
+				'redirection'         => 0,
+				'reject_unsafe_urls'  => true,
+				'limit_response_size' => 2 * MB_IN_BYTES,
 			);
 			$response       = wp_safe_remote_get( $endpoint_url . 'templatesv3.json', $request_args );
-			BWF_Logger::get_instance()->log( 'API Call templates.json response::: ' . print_r( $response, true ), 'wffn_template_import' ); //phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
-			if ( ! is_wp_error( $response ) ) {
+			$code           = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+			BWF_Logger::get_instance()->log( 'API Call templatesv3.json status::: ' . ( is_wp_error( $response ) ? 'error:' . $response->get_error_code() : $code ) . ' bytes::: ' . ( is_wp_error( $response ) ? 0 : strlen( (string) wp_remote_retrieve_body( $response ) ) ), 'wffn_template_import' );
+			if ( 200 === $code ) {
 				$body = wp_remote_retrieve_body( $response );
 				if ( ! empty( $body ) ) {
-					$json_templates = json_decode( $body, true );
-					if ( is_array( $json_templates ) ) {
+					$validated = self::validate_catalog( json_decode( $body, true ) );
+					if ( is_array( $validated ) ) {
+						$json_templates = $validated;
 						update_option( '_bwf_fb_templates', $json_templates, false );
 					}
 				}

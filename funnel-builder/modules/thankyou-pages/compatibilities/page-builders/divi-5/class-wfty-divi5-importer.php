@@ -51,7 +51,7 @@ if ( class_exists( 'ET_Core_Portability' ) && ! class_exists( 'WFTY_Divi5_Import
 
 			require_once WFFN_PLUGIN_DIR . '/includes/class-wffn-content-validator.php'; //phpcs:ignore WordPressVIPMinimum.Files.IncludingFile.UsingCustomConstant
 			$alien_count = WFFN_Content_Validator::sanitize_response_urls( $content );
-			if ( $alien_count >= 5 ) {
+			if ( $alien_count >= WFFN_Content_Validator::get_alien_url_threshold() ) {
 				return false;
 			}
 

@@ -37,8 +37,12 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 		const CACHE_TTL    = 2 * HOUR_IN_SECONDS;
 		const EMPTY_TTL    = 30 * MINUTE_IN_SECONDS; // retry interval after a failed or genuinely empty fetch
 		const HTTP_TIMEOUT = 4;
-		const MAX_BYTES    = 524288;                 // 512 KB; live feed is ~64 KB
+		const MAX_BYTES    = 262144;                 // 256 KB; live feed is ~66 KB
 		const MAX_ITEMS    = 50;                     // per list; live feed ships far fewer
+
+		const MAX_ITEM_BYTES = 20480;                // 20 KB of raw HTML per item or banner; live max is ~3.4 KB
+		const MAX_POST_ID    = 2147483647;           // anything above is not a real id (also the signed 32 bit ceiling)
+		const STALE_AFTER    = 14 * DAY_IN_SECONDS;  // a cached feed that could not be refreshed for this long is dropped
 
 		/** The module slug this plugin fetches announcements for. */
 		const PRODUCT = 'fb';
@@ -216,7 +220,13 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 				}
 			}
 
-			$state                          = self::get_announcement_data();
+			$state = self::get_announcement_data();
+			// Keep the stored last-seen id within the ids of the current feed.
+			$feed_max = self::get_feed_max_id( $announcements );
+			if ( $feed_max > 0 && $state['last_seen_id'] > $feed_max ) {
+				$state['last_seen_id'] = $feed_max;
+				self::update_announcement_data( 'last_seen', array( 'last_seen_id' => $feed_max ) );
+			}
 			$announcements['last_seen_id']  = $state['last_seen_id'];
 			$announcements['hide_features'] = $state['hide_features'];
 
@@ -243,7 +253,7 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			$result = self::update_announcement_data(
 				$action,
 				array(
-					'last_seen_id' => absint( $request->get_param( 'last_seen_id' ) ),
+					'last_seen_id' => self::clamp_last_seen_id( absint( $request->get_param( 'last_seen_id' ) ) ),
 					'slug'         => $request->get_param( 'slug' ),
 				)
 			);
@@ -253,6 +263,51 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			}
 
 			return rest_ensure_response( array( 'success' => true ) );
+		}
+
+		/**
+		 * Highest entry id a feed carries (recent_id, features, changelog).
+		 *
+		 * @param array $feed Sanitized feed.
+		 *
+		 * @return int 0 when the feed has no ids.
+		 */
+		public static function get_feed_max_id( $feed ) {
+			$max = 0;
+			if ( ! is_array( $feed ) ) {
+				return $max;
+			}
+			if ( ! empty( $feed['recent_id'] ) && is_array( $feed['recent_id'] ) ) {
+				$max = max( $max, (int) max( $feed['recent_id'] ) );
+			}
+			foreach ( array( 'features', 'changelog' ) as $list ) {
+				if ( empty( $feed[ $list ] ) || ! is_array( $feed[ $list ] ) ) {
+					continue;
+				}
+				foreach ( $feed[ $list ] as $item ) {
+					if ( is_array( $item ) && isset( $item['post_id'] ) ) {
+						$max = max( $max, (int) $item['post_id'] );
+					}
+				}
+			}
+
+			return $max;
+		}
+
+		/**
+		 * Never store a "last seen" id above the highest id of the cached feed (or above MAX_POST_ID).
+		 * With no usable cached feed only the hard ceiling applies.
+		 *
+		 * @param int $id Requested id.
+		 *
+		 * @return int
+		 */
+		private static function clamp_last_seen_id( $id ) {
+			$id    = min( absint( $id ), self::MAX_POST_ID );
+			$cache = get_option( self::CACHE_OPTION . self::PRODUCT, array() );
+			$max   = is_array( $cache ) && isset( $cache['data'] ) ? self::get_feed_max_id( $cache['data'] ) : 0;
+
+			return $max > 0 ? min( $id, $max ) : $id;
 		}
 
 		/**
@@ -614,7 +669,7 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 
 			switch ( $key ) {
 				case 'last_seen':
-					$last_seen_id = isset( $data['last_seen_id'] ) ? absint( $data['last_seen_id'] ) : 0;
+					$last_seen_id = isset( $data['last_seen_id'] ) ? min( absint( $data['last_seen_id'] ), self::MAX_POST_ID ) : 0;
 					if ( 0 === $last_seen_id ) {
 						return array(
 							'status' => false,
@@ -688,10 +743,27 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			}
 
 			if ( time() - (int) $cache['fetched_at'] < self::cache_ttl( $cache ) ) {
-				return $cache['data'];
+				return self::is_stale( $cache ) ? array() : $cache['data'];
 			}
 
 			return self::refresh();
+		}
+
+		/**
+		 * True when the last successful fetch is older than STALE_AFTER. Rows written before
+		 * `fetched_ok_at` existed fall back to `fetched_at`.
+		 *
+		 * @param array $cache Cache row.
+		 *
+		 * @return bool
+		 */
+		public static function is_stale( $cache ) {
+			if ( ! is_array( $cache ) ) {
+				return true;
+			}
+			$ok_at = isset( $cache['fetched_ok_at'] ) ? (int) $cache['fetched_ok_at'] : ( isset( $cache['fetched_at'] ) ? (int) $cache['fetched_at'] : 0 );
+
+			return ( time() - $ok_at ) > self::STALE_AFTER;
 		}
 
 		/**
@@ -728,8 +800,12 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			}
 			$cache = get_option( self::CACHE_OPTION . self::PRODUCT, array() );
 			$data  = is_array( $cache ) && isset( $cache['version'], $cache['data'] ) && self::CACHE_VERSION === (int) $cache['version'] && is_array( $cache['data'] ) ? $cache['data'] : array();
+			$ok_at = is_array( $cache ) && isset( $cache['fetched_ok_at'] ) ? (int) $cache['fetched_ok_at'] : ( is_array( $cache ) && isset( $cache['fetched_at'] ) ? (int) $cache['fetched_at'] : time() );
+			if ( ! empty( $data ) && self::is_stale( array( 'fetched_ok_at' => $ok_at ) ) ) {
+				$data = array(); // could not refresh for too long: stop showing it
+			}
 
-			self::store_feed( $data, true );
+			self::store_feed( $data, true, $ok_at );
 
 			$raw = self::fetch_latest_announcements();
 			if ( null === $raw ) {
@@ -737,7 +813,7 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			}
 
 			$data = self::sanitize_feed( $raw );
-			self::store_feed( $data, false );
+			self::store_feed( $data, false, time() );
 
 			return $data;
 		}
@@ -747,15 +823,17 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 		 *
 		 * @param array $data   Sanitized feed.
 		 * @param bool  $failed Whether this row records a failed (or still running) attempt.
+		 * @param int   $ok_at  Time of the last successful fetch (kept across failed attempts).
 		 */
-		private static function store_feed( $data, $failed ) {
+		private static function store_feed( $data, $failed, $ok_at = 0 ) {
 			update_option(
 				self::CACHE_OPTION . self::PRODUCT,
 				array(
-					'version'      => self::CACHE_VERSION,
-					'fetched_at'   => time(),
-					'fetch_failed' => $failed,
-					'data'         => $data,
+					'version'       => self::CACHE_VERSION,
+					'fetched_at'    => time(),
+					'fetched_ok_at' => $ok_at ? (int) $ok_at : time(),
+					'fetch_failed'  => $failed,
+					'data'          => $data,
 				),
 				false
 			);
@@ -772,12 +850,14 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 		private static function fetch_latest_announcements() {
 			$url = 'https://funnelkit.com/announcement/' . rawurlencode( self::PRODUCT ) . '/v1/announcement.json';
 
-			$response = wp_remote_get(
+			$response = wp_safe_remote_get(
 				$url,
 				array(
 					'timeout'             => self::HTTP_TIMEOUT,
 					'limit_response_size' => self::MAX_BYTES,
 					'sslverify'           => true,
+					'redirection'         => 0,
+					'headers'             => array( 'Accept' => 'application/json' ),
 				)
 			);
 
@@ -812,7 +892,14 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			$out = array();
 
 			$recent           = isset( $feed['recent_id'] ) ? (array) $feed['recent_id'] : array();
-			$out['recent_id'] = array_values( array_map( 'absint', array_slice( $recent, 0, 2 ) ) );
+			$out['recent_id'] = array_values(
+				array_map(
+					static function ( $id ) {
+						return is_scalar( $id ) ? min( absint( $id ), self::MAX_POST_ID ) : 0;
+					},
+					array_slice( $recent, 0, 2 )
+				)
+			);
 			if ( isset( $feed['last_updated'] ) ) {
 				$out['last_updated'] = sanitize_text_field( (string) $feed['last_updated'] );
 			}
@@ -871,7 +958,10 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 		 * @return array|null
 		 */
 		private static function sanitize_post_item( $item ) {
-			if ( ! is_array( $item ) || empty( $item['post_id'] ) ) {
+			if ( ! is_array( $item ) || empty( $item['post_id'] ) || ! is_scalar( $item['post_id'] ) || absint( $item['post_id'] ) > self::MAX_POST_ID ) {
+				return null;
+			}
+			if ( isset( $item['content'] ) && is_string( $item['content'] ) && strlen( $item['content'] ) > self::MAX_ITEM_BYTES ) {
 				return null;
 			}
 
@@ -924,7 +1014,7 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 		 * @return array|null
 		 */
 		private static function sanitize_banner( $banner ) {
-			if ( ! is_array( $banner ) || empty( $banner['content'] ) || ! is_string( $banner['content'] ) ) {
+			if ( ! is_array( $banner ) || empty( $banner['content'] ) || ! is_string( $banner['content'] ) || strlen( $banner['content'] ) > self::MAX_ITEM_BYTES ) {
 				return null;
 			}
 
@@ -967,6 +1057,10 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			if ( '' === $url || ! isset( $hosts[ $group ] ) ) {
 				return false;
 			}
+			// Reject URLs with backslashes, whitespace or control characters.
+			if ( preg_match( '/[\\\\\s\x00-\x1f\x7f]/', $url ) ) {
+				return false;
+			}
 
 			$parts = wp_parse_url( $url );
 			if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || 'https' !== strtolower( $parts['scheme'] ) || empty( $parts['host'] ) ) {
@@ -976,7 +1070,11 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 				return false;
 			}
 
-			$host    = strtolower( $parts['host'] );
+			$host = strtolower( $parts['host'] );
+			// Plain host names only.
+			if ( ! preg_match( '/^[a-z0-9-]+(\.[a-z0-9-]+)*$/', $host ) ) {
+				return false;
+			}
 			$matched = false;
 			foreach ( $hosts[ $group ] as $allowed ) {
 				if ( $host === $allowed || substr( $host, - ( strlen( $allowed ) + 1 ) ) === '.' . $allowed ) {
@@ -1023,6 +1121,32 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 			$allowed['iframe'] = array_fill_keys( array( 'src', 'width', 'height', 'title', 'allow', 'allowfullscreen', 'loading' ), true );
 
 			return $allowed;
+		}
+
+		/**
+		 * Keep only class tokens that are plain identifiers and carry a known prefix.
+		 * Filter `fk_announcements_class_prefixes` extends the prefix list.
+		 *
+		 * @param string $classes Raw class attribute.
+		 *
+		 * @return string
+		 */
+		private static function sanitize_classes( $classes ) {
+			$prefixes = apply_filters( 'fk_announcements_class_prefixes', array( 'wp-block-', 'has-', 'fk', 'wffn', 'bwf', 'wfacp', 'wfocu' ) );
+			$kept     = array();
+			foreach ( preg_split( '/\s+/', trim( (string) $classes ) ) as $token ) {
+				if ( '' === $token || ! preg_match( '/^[A-Za-z0-9_-]{1,64}$/', $token ) ) {
+					continue;
+				}
+				foreach ( (array) $prefixes as $prefix ) {
+					if ( 0 === strpos( $token, $prefix ) ) {
+						$kept[] = $token;
+						break;
+					}
+				}
+			}
+
+			return implode( ' ', array_unique( $kept ) );
 		}
 
 		/**
@@ -1111,11 +1235,30 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 				}
 			}
 
+			// Remove id, name and data-* attributes; keep only allowed class names.
+			foreach ( iterator_to_array( $xpath->query( './/*', $root ) ) as $node ) {
+				foreach ( iterator_to_array( $node->attributes ) as $attr ) {
+					$name = strtolower( $attr->name );
+					if ( 'id' === $name || 'name' === $name || 0 === strpos( $name, 'data-' ) ) {
+						$node->removeAttribute( $attr->name );
+					}
+				}
+				if ( $node->hasAttribute( 'class' ) ) {
+					$classes = self::sanitize_classes( $node->getAttribute( 'class' ) );
+					if ( '' === $classes ) {
+						$node->removeAttribute( 'class' );
+					} else {
+						$node->setAttribute( 'class', $classes );
+					}
+				}
+			}
+
 			foreach ( iterator_to_array( $xpath->query( './/iframe', $root ) ) as $node ) {
 				if ( ! self::is_allowed_url( $node->getAttribute( 'src' ), 'embed' ) ) {
 					$remove( $node );
 					continue;
 				}
+				$node->setAttribute( 'src', trim( $node->getAttribute( 'src' ) ) );
 				foreach ( iterator_to_array( $node->attributes ) as $attr ) {
 					if ( ! in_array( $attr->name, self::IFRAME_ATTRS, true ) ) {
 						$node->removeAttribute( $attr->name );
@@ -1123,6 +1266,7 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 				}
 				$node->setAttribute( 'allow', self::IFRAME_ALLOW );
 				$node->setAttribute( 'loading', 'lazy' );
+				$node->setAttribute( 'referrerpolicy', 'no-referrer' );
 			}
 
 			foreach ( iterator_to_array( $xpath->query( './/img', $root ) ) as $node ) {
@@ -1130,6 +1274,8 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 					$remove( $node );
 					continue;
 				}
+				$node->setAttribute( 'src', trim( $node->getAttribute( 'src' ) ) );
+				$node->setAttribute( 'referrerpolicy', 'no-referrer' );
 				if ( $node->hasAttribute( 'srcset' ) ) {
 					foreach ( explode( ',', $node->getAttribute( 'srcset' ) ) as $candidate ) {
 						$parts = preg_split( '/\s+/', trim( $candidate ) );
@@ -1150,9 +1296,13 @@ if ( ! class_exists( 'WFFN_REST_Announcements' ) ) {
 					$remove( $node );
 					continue;
 				}
-				// `target` is ASCII case-insensitive, so `_BLANK` opens a tab too and needs the same rel.
-				if ( '_blank' === strtolower( $node->getAttribute( 'target' ) ) ) {
-					$node->setAttribute( 'rel', 'noopener noreferrer' );
+				$node->setAttribute( 'href', trim( $node->getAttribute( 'href' ) ) );
+				// Every feed link gets rel="noopener noreferrer".
+				$target = $node->hasAttribute( 'target' ) ? $node->getAttribute( 'target' ) : null;
+				$node->removeAttribute( 'target' );
+				$node->setAttribute( 'rel', 'noopener noreferrer' );
+				if ( null !== $target ) {
+					$node->setAttribute( 'target', $target ); // fixed order (rel, target) keeps the sanitizer idempotent
 				}
 			}
 

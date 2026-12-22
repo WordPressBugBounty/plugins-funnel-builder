@@ -31,7 +31,7 @@ if ( ! class_exists( 'BWF_Contact_Tags' ) ) {
 				add_shortcode(
 					'bwf_contact_' . $code,
 					function ( $atts = array() ) use ( $code ) {
-						return esc_html( (string) call_user_func( array( $this, 'get_' . $code ), $atts ) );
+						return esc_html( WFFN_Common::encode_shortcode_brackets( (string) call_user_func( array( $this, 'get_' . $code ), $atts ) ) );
 					}
 				);
 			}

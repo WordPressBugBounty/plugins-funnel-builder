@@ -91,6 +91,7 @@ if ( ! class_exists( 'WFACP_Public' ) ) {
 			// Store API checkout (blocks and direct requests) skips the FunnelKit checkout template.
 			add_action( 'woocommerce_checkout_validate_order_before_payment', array( $this, 'validate_store_api_address_fields' ), 10, 2 );
 			add_action( 'wfacp_page_is_cached', array( $this, 'wfacp_page_is_cached' ) );
+			add_filter( 'woocommerce_login_credentials', array( $this, 'sanitize_login_credentials' ) );
 
 			/**
 			 * Change woocommerce ajax endpoint only for our checkout pages only
@@ -207,6 +208,21 @@ if ( ! class_exists( 'WFACP_Public' ) ) {
 					}
 				}
 			}
+		}
+
+		/**
+		 * Strip markup and shortcode brackets from the login username WooCommerce signs in with.
+		 *
+		 * @param array $creds Login credentials.
+		 *
+		 * @return array
+		 */
+		public function sanitize_login_credentials( $creds ) {
+			if ( is_array( $creds ) && isset( $creds['user_login'] ) && is_string( $creds['user_login'] ) ) {
+				$creds['user_login'] = WFACP_Common::sanitize_login_username( $creds['user_login'] );
+			}
+
+			return $creds;
 		}
 
 		public static function get_instance() {

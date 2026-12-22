@@ -36,6 +36,42 @@ if ( ! class_exists( 'WFFN_Remote_Template_Importer' ) ) {
 		}
 
 		/**
+		 * Shape check for the values that are sent to the template server.
+		 * Does not require the template to exist in the cached catalogue.
+		 *
+		 * @param mixed $step
+		 * @param mixed $template_slug
+		 * @param mixed $builder
+		 * @param mixed $steps
+		 *
+		 * @return bool
+		 */
+		public static function is_valid_template_request( $step, $template_slug, $builder, $steps = array() ) {
+			if ( ! is_string( $builder ) || ! preg_match( '/^[a-z0-9_-]{1,32}$/', $builder ) ) {
+				return false;
+			}
+			if ( ! is_string( $step ) || ! preg_match( '/^[a-zA-Z0-9_-]{1,128}$/', $step ) ) {
+				return false;
+			}
+			if ( ! is_string( $template_slug ) || ! preg_match( '/^[a-zA-Z0-9_-]{1,128}$/', $template_slug ) ) {
+				return false;
+			}
+			if ( empty( $steps ) ) {
+				return true;
+			}
+			if ( ! is_array( $steps ) || count( $steps ) > 20 ) {
+				return false;
+			}
+			foreach ( $steps as $type => $template ) {
+				if ( ! is_string( $template ) || ! preg_match( '/^[a-zA-Z0-9_-]{1,128}$/', $template ) || ! preg_match( '/^[a-zA-Z0-9_-]{1,128}$/', (string) $type ) ) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/**
 		 * Import template remotely.
 		 *
 		 * @param $step
@@ -49,6 +85,10 @@ if ( ! class_exists( 'WFFN_Remote_Template_Importer' ) ) {
 
 			if ( empty( $step ) || empty( $template_slug ) || empty( $builder ) ) {
 				return '';
+			}
+
+			if ( ! self::is_valid_template_request( $step, $template_slug, $builder, $steps ) ) {
+				return array( 'error' => __( 'Invalid template request. Please contact support.', 'funnel-builder' ) );
 			}
 
 			$license = $this->get_license_key();
@@ -122,8 +162,19 @@ if ( ! class_exists( 'WFFN_Remote_Template_Importer' ) ) {
 				return array( 'error' => __( 'It seems we are unable to import this template from the cloud library. Please contact support.', 'funnel-builder' ) );
 			}
 
+			// Bricks steps carry their library author and permalink. They are never imported, so their URLs must not count as foreign.
+			if ( 'bricks' === $builder ) {
+				foreach ( $response as $type => $step_json ) {
+					$step_data = is_string( $step_json ) ? json_decode( $step_json, true ) : null;
+					if ( isset( $step_data['content'] ) ) {
+						unset( $step_data['author'], $step_data['permalink'] );
+						$response[ $type ] = wp_json_encode( $step_data );
+					}
+				}
+			}
+
 			$alien_count = WFFN_Content_Validator::sanitize_response_urls( $response );
-			if ( $alien_count >= 5 ) {
+			if ( $alien_count >= WFFN_Content_Validator::get_alien_url_threshold() ) {
 				return array( 'error' => __( 'We are unable to import this template. Please contact support.', 'funnel-builder' ) );
 			}
 
@@ -195,6 +246,10 @@ if ( ! class_exists( 'WFFN_Remote_Template_Importer' ) ) {
 						}
 
 						$template_content = $response[ $type ];
+						if ( ! is_string( $template_content ) ) {
+							BWF_Logger::get_instance()->log( 'Blocked template with non-string content: ' . $safe_template, 'wffn_template_import' );
+							continue;
+						}
 						if ( WFFN_Content_Validator::contains_php_code( $template_content ) ) {
 							BWF_Logger::get_instance()->log( 'Blocked template with PHP code: ' . $safe_template, 'wffn_template_import' );
 							continue;

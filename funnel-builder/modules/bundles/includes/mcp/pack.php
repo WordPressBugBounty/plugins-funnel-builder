@@ -48,6 +48,16 @@ class Pack extends \FKMCP_Pack {
 	/** Bundles one status or delete call may touch. */
 	const BATCH_MAX = 100;
 
+	/** Tools that address one bundle: slug => whether they cannot run without it. */
+	const BUNDLE_ID_TOOLS = array(
+		'get-bundle'          => true,
+		'update-bundle'       => true,
+		'edit-bundle-rows'    => true,
+		'set-bundle-priority' => true,
+		'get-bundle-fields'   => false,
+		'validate-bundle'     => false,
+	);
+
 	/** Active bundles one health check inspects. */
 	const HEALTH_SCAN_MAX = 200;
 
@@ -429,26 +439,30 @@ class Pack extends \FKMCP_Pack {
 				'label'               => __( 'List Bundles', 'funnel-builder' ),
 				'description'         => 'List and search bundles in priority order: "what bundles do I have?", "which are live?". Filter by status, type (id from get-bundle-catalog) or product_id (bundles placed on that product). priority is the resolution rank; when two bundles target one product the lower number wins. Call get-bundle for one bundle in full. Read-only.',
 				'input_schema'        => Schema::input(
-					array(
-						'search'     => Schema::in_search( 'Matches the bundle name, id or type label.' ),
-						'status'     => Schema::in_enum( array_keys( self::STATUSES ) ),
-						'type'       => Schema::in_int( 'Bundle type id.', array( 'minimum' => 1 ) ),
-						'product_id' => Schema::in_id( 'Only bundles placed on this product.' ),
-						'page'       => Schema::in_int(
-							'',
-							array(
-								'minimum' => 1,
-								'default' => 1,
-							)
+					array_merge(
+						array(
+							'search'     => Schema::in_search( 'Matches the bundle name, id or type label.' ),
+							'status'     => Schema::in_enum( array_keys( self::STATUSES ) ),
+							'type'       => Schema::in_int( 'Bundle type id.', array( 'minimum' => 1 ) ),
+							'product_id' => Schema::in_id( 'Only bundles placed on this product.' ),
 						),
-						'per_page'   => Schema::in_int(
-							'Bundles per page, 1-100. Default 20.',
-							array(
-								'minimum' => 1,
-								'maximum' => self::LIST_MAX,
-								'default' => 20,
-							)
-						),
+						Schema::in_paging( self::LIST_MAX, 20, 'Bundles per call, 1-' . self::LIST_MAX . '. Default 20.', 'Bundles to skip; with limit this pages through total.' ),
+						array(
+							'page'     => Schema::in_int(
+								'Older paging: page of per_page bundles, from 1. Ignored when offset is given; prefer limit and offset.',
+								array(
+									'minimum' => 1,
+									'default' => 1,
+								)
+							),
+							'per_page' => Schema::in_int(
+								'Older paging: bundles per page, 1-' . self::LIST_MAX . '. Ignored when limit is given; prefer limit and offset.',
+								array(
+									'minimum' => 1,
+									'maximum' => self::LIST_MAX,
+								)
+							),
+						)
 					),
 					array(),
 					array( 'default' => (object) array() )
@@ -485,6 +499,8 @@ class Pack extends \FKMCP_Pack {
 						'total'       => Schema::int(),
 						'page'        => Schema::int(),
 						'per_page'    => Schema::int(),
+						'offset'      => Schema::int(),
+						'limit'       => Schema::int(),
 						'total_pages' => Schema::int(),
 					),
 					'',
@@ -934,7 +950,10 @@ class Pack extends \FKMCP_Pack {
 		);
 
 		// Money in any result reads as the admin screens show it: base currency.
-		foreach ( $this->definitions as &$definition ) {
+		foreach ( $this->definitions as $slug => &$definition ) {
+			if ( isset( self::BUNDLE_ID_TOOLS[ $slug ] ) ) {
+				$definition = self::with_bundle_id( $definition, self::BUNDLE_ID_TOOLS[ $slug ] );
+			}
 			$callback                        = $definition['execute_callback'];
 			$definition['execute_callback'] = static function ( $input = array() ) use ( $callback ) {
 				Layer::pin_to_base();
@@ -1106,8 +1125,9 @@ class Pack extends \FKMCP_Pack {
 	 */
 	public function list_bundles( $input = array() ) {
 		$input    = (array) $input;
-		$page     = max( 1, (int) ( $input['page'] ?? 1 ) );
-		$per_page = max( 1, min( self::LIST_MAX, (int) ( $input['per_page'] ?? 20 ) ) );
+		$per_page = max( 1, min( self::LIST_MAX, (int) ( $input['limit'] ?? $input['per_page'] ?? 20 ) ) );
+		$offset   = isset( $input['offset'] ) ? max( 0, (int) $input['offset'] ) : ( max( 1, (int) ( $input['page'] ?? 1 ) ) - 1 ) * $per_page;
+		$page     = (int) floor( $offset / $per_page ) + 1;
 		$rows     = Bundle_Store::index();
 
 		$search = strtolower( trim( (string) ( $input['search'] ?? '' ) ) );
@@ -1153,7 +1173,7 @@ class Pack extends \FKMCP_Pack {
 
 		$rows    = array_values( $rows );
 		$total   = count( $rows );
-		$slice   = array_slice( $rows, ( $page - 1 ) * $per_page, $per_page );
+		$slice   = array_slice( $rows, $offset, $per_page );
 		$ranks   = Bundle_Store::rank_map();
 		$targets = Bundle_Store::target_index( array_column( $slice, 'id' ) );
 		$items   = array();
@@ -1189,8 +1209,47 @@ class Pack extends \FKMCP_Pack {
 			'total'       => $total,
 			'page'        => $page,
 			'per_page'    => $per_page,
+			'offset'      => $offset,
+			'limit'       => $per_page,
 			'total_pages' => (int) ceil( $total / $per_page ),
 		);
+	}
+
+	/**
+	 * Let a tool that takes `id` take `bundle_id` too, the name the rest of the pack uses.
+	 *
+	 * @param array $definition Ability definition.
+	 * @param bool  $required   Whether the tool cannot run without a bundle.
+	 * @return array
+	 */
+	private static function with_bundle_id( array $definition, $required ) {
+		$properties = $definition['input_schema']['properties'];
+
+		$definition['input_schema']['properties'] = array( 'bundle_id' => $properties['id'] ) + $properties;
+
+		$definition['input_schema']['properties']['id']['description'] = 'Same as bundle_id; kept for older callers.';
+		if ( isset( $definition['input_schema']['required'] ) ) {
+			$definition['input_schema']['required'] = array_values( array_diff( $definition['input_schema']['required'], array( 'id' ) ) );
+			if ( ! $definition['input_schema']['required'] ) {
+				unset( $definition['input_schema']['required'] );
+				$definition['input_schema']['default'] = array();
+			}
+		}
+
+		$callback                       = $definition['execute_callback'];
+		$definition['execute_callback'] = static function ( $input = array() ) use ( $callback, $required ) {
+			$input = (array) $input;
+			$id    = $input['bundle_id'] ?? $input['id'] ?? null;
+			unset( $input['bundle_id'] );
+			if ( null !== $id ) {
+				$input['id'] = $id;
+			} elseif ( $required ) {
+				return new \WP_Error( 'fkmcp_invalid_input', 'Pass bundle_id, a bundle id from list-bundles.' );
+			}
+			return call_user_func( $callback, $input );
+		};
+
+		return $definition;
 	}
 
 	/**

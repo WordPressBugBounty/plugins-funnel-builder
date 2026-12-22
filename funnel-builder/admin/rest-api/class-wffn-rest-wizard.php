@@ -338,7 +338,8 @@ if ( ! class_exists( 'WFFN_REST_Wizard' ) ) {
 
 				$request_args = WooFunnels_API::get_request_args(
 					array(
-						'timeout' => 0.5, //phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout
+						'timeout'  => 0.5, //phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout
+						'blocking' => false,
 					'sslverify'   => true,
 					'body'        => urlencode_deep( $api_params ),
 					)
@@ -350,7 +351,7 @@ if ( ! class_exists( 'WFFN_REST_Wizard' ) ) {
 				wp_remote_post( WooFunnels_API::get_api_url( WooFunnels_API::$woofunnels_api_url ), $request_args );
 
 				update_option( 'bwf_is_opted_email', 'yes', true );
-				update_option( 'bwf_is_opted_data', array( 'email' => $op_email ), true );
+				update_option( 'bwf_is_opted_data', array( 'email' => $op_email ), false );
 				update_option( '_wffn_onboarding_completed', true );
 				delete_transient( '_wc_activation_redirect' );
 

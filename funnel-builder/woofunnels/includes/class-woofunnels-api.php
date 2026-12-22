@@ -20,57 +20,6 @@ if ( ! class_exists( 'WooFunnels_API' ) ) :
 		public static $is_ssl = true;
 
 		/**
-		 * Get all the plugins that can be pushed from the API
-		 * @return Mixed False on failure and array on success
-		 */
-		public static function get_woofunnels_list() {
-			$woofunnels_modules = get_transient( 'woofunnels_get_modules' );
-			if ( defined( 'WP_DEBUG' ) && WP_DEBUG === true ) {
-				$woofunnels_modules = '';
-			}
-			if ( ! empty( $woofunnels_modules ) ) {
-				return $woofunnels_modules;
-			}
-
-			$api_params = self::get_api_args( array(
-				'action' => 'get_woofunnels_plugins',
-				'attrs'  => array(
-					'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Payload for a remote licensing-API request; no local WP_Query runs with this argument.
-						array(
-							'key'     => 'is_visible_in_dashboard',
-							'value'   => 'yes',
-							'compare' => '=',
-						),
-					),
-				),
-			) );
-
-			$request_args = self::get_request_args( array(
-				'timeout'   => 30,
-				'sslverify' => self::$is_ssl,
-				'body'      => urlencode_deep( $api_params ),
-			) );
-
-			$request = wp_remote_post( self::get_api_url( self::$woofunnels_api_url ), $request_args );
-
-			if ( is_wp_error( $request ) ) {
-				return false;
-			}
-
-			$request = json_decode( wp_remote_retrieve_body( $request ) );
-
-			if ( ! $request ) {
-				return false;
-			}
-
-			$woofunnels_modules = $request;
-
-			set_transient( 'woofunnels_get_modules', $request, 60 * 60 * 12 );
-
-			return ! empty( $woofunnels_modules ) ? $woofunnels_modules : false;
-		}
-
-		/**
 		 * Post tracking data to the Server
 		 *
 		 * @param $data
@@ -88,109 +37,108 @@ if ( ! class_exists( 'WooFunnels_API' ) ) :
 				'data'   => $data,
 			) );
 
+			return self::remote_post( $api_params, 30, 'get_tracking_data' );
+		}
+
+		/**
+		 * Return the API host.
+		 *
+		 * @return string
+		 */
+		public static function get_pinned_host() {
+			return 'track.funnelkit.com';
+		}
+
+		/**
+		 * Return the API URL to use, over https on the API host.
+		 *
+		 * @param string $url
+		 * @param bool   $enforce_host
+		 *
+		 * @return string
+		 */
+		public static function pin_api_url( $url, $enforce_host = true ) {
+			$default = 'https://' . self::get_pinned_host();
+			$parts   = is_string( $url ) ? parse_url( $url ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url
+			if ( ! is_array( $parts ) || empty( $parts['host'] ) ) {
+				return $default;
+			}
+			if ( isset( $parts['user'] ) || isset( $parts['pass'] ) || ( isset( $parts['port'] ) && 443 !== (int) $parts['port'] ) ) {
+				return $default;
+			}
+			if ( $enforce_host && strtolower( $parts['host'] ) !== self::get_pinned_host() ) {
+				return $default;
+			}
+			$path = isset( $parts['path'] ) ? $parts['path'] : '';
+
+			return 'https://' . strtolower( $parts['host'] ) . $path . ( isset( $parts['query'] ) ? '?' . $parts['query'] : '' );
+		}
+
+		/**
+		 * Request options used for every call.
+		 *
+		 * @param array $args
+		 *
+		 * @return array
+		 */
+		public static function harden_request_args( $args ) {
+			$args                        = is_array( $args ) ? $args : array();
+			$args['redirection']         = 0;
+			$args['reject_unsafe_urls']  = true;
+			$args['limit_response_size'] = 65536;
+			$args['sslverify']           = true;
+
+			return $args;
+		}
+
+		/**
+		 * Send a request to the API server.
+		 *
+		 * The body is deliberately urlencode_deep'd here and encoded again by
+		 * WordPress. The server expects exactly that, do not change it.
+		 *
+		 * @param array  $api_params Already passed through get_api_args().
+		 * @param int    $timeout
+		 * @param string $action     Used for logging only.
+		 *
+		 * @return array|WP_Error
+		 */
+		private static function remote_post( $api_params, $timeout, $action ) {
 			$request_args = self::get_request_args( array(
-				'timeout'   => 30,
+				'timeout'   => $timeout,
 				'sslverify' => self::$is_ssl,
 				'body'      => urlencode_deep( $api_params ),
 			) );
+			$request_args = self::harden_request_args( $request_args );
 
-			$api_url = self::get_api_url( self::$woofunnels_api_url );
+			$api_url = self::pin_api_url( self::get_api_url( self::$woofunnels_api_url ), (bool) apply_filters( 'fk_woofunnels_api_enforce_pin', true ) );
 
-			// Log tracking data being sent to API
-			self::log_tracking_data( $data, $api_url, $api_params );
+			$size = isset( $request_args['body'] ) ? strlen( is_scalar( $request_args['body'] ) ? (string) $request_args['body'] : wp_json_encode( $request_args['body'] ) ) : 0;
 
-			$request = wp_remote_post( $api_url, $request_args );
+			$request = wp_remote_post( $api_url, $request_args ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- request options and URL set above
 
-			// Log API response
-			if ( is_wp_error( $request ) ) {
-				self::log_tracking_response( 'error', $request->get_error_message(), $request->get_error_code() );
-			} else {
-				$response_code = wp_remote_retrieve_response_code( $request );
-				self::log_tracking_response( 'success', $response_code, wp_remote_retrieve_body( $request ) );
-			}
+			self::log_tracking_call( $action, $size, $request );
 
 			return $request;
 		}
 
 		/**
-		 * Log tracking data being sent to API
+		 * Log the action, the payload size and the HTTP status.
 		 *
-		 * @param array  $data Collected tracking data
-		 * @param string $api_url API endpoint URL
-		 * @param array  $api_params API parameters
+		 * @param string         $action
+		 * @param int            $size
+		 * @param array|WP_Error $request
 		 */
-		private static function log_tracking_data( $data, $api_url, $api_params ) {
-			// Use WFFN logger if available
-			if ( class_exists( 'WFFN_Core' ) ) {
-				$logger = WFFN_Core()->logger;
-				if ( $logger && method_exists( $logger, 'log' ) ) {
-					// Log full data structure
-					$log_data = array(
-						'timestamp'  => current_time( 'mysql' ),
-						'api_url'    => $api_url,
-						'data_size'  => strlen( wp_json_encode( $data ) ) . ' bytes',
-						'data_keys'  => array_keys( $data ),
-						'api_action' => isset( $api_params['action'] ) ? $api_params['action'] : 'unknown',
-						'full_data'  => $data, // Include complete data
-					);
-					$logger->log( '[Tracking API] Sending tracking data: ' . wp_json_encode( $log_data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ), 'wffn-tracking', true );
-				}
-			}
-		}
-
-		/**
-		 * Log API response
-		 *
-		 * @param string $status Response status (success/error)
-		 * @param mixed  $code Response code or error message
-		 * @param mixed  $body Response body or error code
-		 */
-		private static function log_tracking_response( $status, $code, $body = '' ) {
-			// Use WFFN logger if available
-			if ( class_exists( 'WFFN_Core' ) ) {
-				$logger = WFFN_Core()->logger;
-				if ( $logger && method_exists( $logger, 'log' ) ) {
-					$log_data = array(
-						'timestamp' => current_time( 'mysql' ),
-						'status'    => $status,
-						'code'      => $code,
-						'body'      => is_string( $body ) && strlen( $body ) > 500 ? substr( $body, 0, 500 ) . '...' : $body,
-					);
-					$logger->log( '[Tracking API] Response: ' . wp_json_encode( $log_data ), 'wffn-tracking', true );
-				}
-			}
-		}
-
-		/**
-		 * @param $data
-		 *
-		 * @return array|bool|mixed|object|void|WP_Error|null
-		 */
-		public static function post_support_request( $data ) {
-			if ( empty( $data ) ) {
+		private static function log_tracking_call( $action, $size, $request ) {
+			if ( ! class_exists( 'WFFN_Core' ) ) {
 				return;
 			}
-
-			$api_params = self::get_api_args( array(
-				'action' => 'submit_support_request',
-				'data'   => $data,
-			) );
-
-			$request_args = self::get_request_args( array(
-				'timeout'   => 30,
-				'sslverify' => self::$is_ssl,
-				'body'      => urlencode_deep( $api_params ),
-			) );
-
-			$request = wp_remote_post( self::get_api_url( self::$woofunnels_api_url ), $request_args );
-
-			if ( ! is_wp_error( $request ) ) {
-				$request = json_decode( wp_remote_retrieve_body( $request ) );
-
-				return $request;
+			$logger = WFFN_Core()->logger;
+			if ( ! $logger || ! method_exists( $logger, 'log' ) ) {
+				return;
 			}
-
-			return false;
+			$status = is_wp_error( $request ) ? 'error:' . $request->get_error_code() : (int) wp_remote_retrieve_response_code( $request );
+			$logger->log( '[Tracking API] action=' . $action . ' bytes=' . (int) $size . ' status=' . $status, 'wffn-tracking' );
 		}
 
 		/**
@@ -236,13 +184,7 @@ if ( ! class_exists( 'WooFunnels_API' ) ) :
 				'licenses' => [],
 			) );
 
-			$request_args = self::get_request_args( array(
-				'sslverify' => self::$is_ssl,
-				'body'      => urlencode_deep( $api_params ),
-			) );
-			$request      = wp_remote_post( self::get_api_url( self::$woofunnels_api_url ), $request_args );
-
-			return $request;
+			return self::remote_post( $api_params, 5, 'get_deactivation_data' );
 		}
 
 		/**
@@ -275,14 +217,7 @@ if ( ! class_exists( 'WooFunnels_API' ) ) :
 				'action' => 'woofunnelsapi_optin',
 				'data'   => $data,
 			) );
-			$request_args = self::get_request_args( array(
-				'timeout'   => 30,
-				'sslverify' => self::$is_ssl,
-				'body'      => urlencode_deep( $api_params ),
-			) );
-			$request      = wp_remote_post( self::get_api_url( self::$woofunnels_api_url ), $request_args );
-
-			return $request;
+			return self::remote_post( $api_params, 30, 'woofunnelsapi_optin' );
 		}
 
 	}

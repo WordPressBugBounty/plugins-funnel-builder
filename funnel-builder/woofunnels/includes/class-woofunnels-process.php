@@ -218,10 +218,21 @@ if ( ! class_exists( 'WooFunnels_Process' ) ) {
 			$upgrade_notice = get_transient( $transient_name );
 
 			if ( false === $upgrade_notice ) {
-				$response = wp_safe_remote_get( $path );
+				/**
+				 * This runs while the plugins screen renders, so a slow readme host
+				 * must not hold the page: a short timeout, and a failed fetch is
+				 * cached as an empty notice so the next loads do not wait again.
+				 */
+				$response = wp_safe_remote_get( $path, array(
+					'timeout'             => 3,
+					'limit_response_size' => 512 * KB_IN_BYTES,
+				) );
 				if ( ! is_wp_error( $response ) && ! empty( $response['body'] ) ) {
 					$upgrade_notice = $this->parse_update_notice( $response['body'], $version, $current_version );
 					set_transient( $transient_name, $upgrade_notice, DAY_IN_SECONDS );
+				} else {
+					$upgrade_notice = '';
+					set_transient( $transient_name, $upgrade_notice, HOUR_IN_SECONDS );
 				}
 			}
 

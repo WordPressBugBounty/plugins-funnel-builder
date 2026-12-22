@@ -30,6 +30,10 @@ trait RestApiTrait {
 		// Get optin page ID from request or current context
 		$optin_page_id = self::get_optin_page_id( $request );
 
+		if ( ! empty( $optin_page_id ) && ! current_user_can( 'edit_post', $optin_page_id ) ) {
+			return new \WP_Error( 'rest_forbidden', __( 'Sorry, you are not allowed to do that.', 'funnel-builder' ), array( 'status' => rest_authorization_required_code() ) );
+		}
+
 		// Initialize response
 		$response = array();
 

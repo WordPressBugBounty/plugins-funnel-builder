@@ -14,7 +14,27 @@ if ( ! class_exists( 'WFFN_Content_Validator' ) ) {
 				return false;
 			}
 
-			return (bool) preg_match( '/<\?(php|=|\s)/i', $content );
+			// Any "<?" opener except the XML prolog.
+			return (bool) preg_match( '/<\?(?!xml)/i', $content );
+		}
+
+		/**
+		 * Tags that have no place in an imported content fragment. Always enforced.
+		 *
+		 * @return string Regex alternation.
+		 */
+		private static function get_core_dangerous_tags() {
+			return 'script|iframe|object|embed|meta|base|frame|frameset|applet';
+		}
+
+		/**
+		 * Tags that some templates use (inline icons, custom CSS, forms).
+		 * Logged by default; flip `fk_content_validator_enforce_extended_tags` to true to reject them as well.
+		 *
+		 * @return string Regex alternation.
+		 */
+		private static function get_extended_dangerous_tags() {
+			return 'form|link|style|svg|math';
 		}
 
 		public static function contains_dangerous_tags( $content ) {
@@ -22,12 +42,72 @@ if ( ! class_exists( 'WFFN_Content_Validator' ) ) {
 				return false;
 			}
 
-			if ( preg_match( '/<(script|iframe|object|embed)[\s>]/i', $content ) ) {
+			// Core tags.
+			if ( preg_match( '/<\s*(' . self::get_core_dangerous_tags() . ')(?=[\s\/>])/i', $content ) ) {
 				return true;
 			}
 
+			// Inline event handler attributes.
 			if ( preg_match( '/\bon(load|error|click|mouseover|mouseout|focus|blur|submit|change|input|keydown|keyup|keypress)\s*=/i', $content ) ) {
 				return true;
+			}
+			if ( preg_match( '/<[a-z!\/][^>]*?[\s\/"\'`]on[a-z]+\s*=/is', $content ) ) {
+				return true;
+			}
+
+			if ( self::contains_script_url_attribute( $content ) ) {
+				return true;
+			}
+
+			if ( preg_match( '/<\s*(' . self::get_extended_dangerous_tags() . ')(?=[\s\/>])/i', $content ) ) {
+				/**
+				 * Whether form, link, style, svg and math tags are rejected.
+				 *
+				 * @param bool $enforce Default false (log only, when WP_DEBUG is on).
+				 */
+				if ( apply_filters( 'fk_content_validator_enforce_extended_tags', false ) ) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- shared fk_ filter prefix.
+					return true;
+				}
+				if ( defined( 'WP_DEBUG' ) && WP_DEBUG && function_exists( 'WFFN_Core' ) && is_object( WFFN_Core()->logger ) ) {
+					WFFN_Core()->logger->log( 'Content validator: extended tag (form/link/style/svg/math) found in imported content, not enforced.', 'wffn_template_import' );
+				}
+			}
+
+			return false;
+		}
+
+		/**
+		 * True when a URL attribute uses a scheme that is not allowed.
+		 *
+		 * @param string $content
+		 * @return bool
+		 */
+		private static function contains_script_url_attribute( $content ) {
+			if ( ! preg_match_all( '/\b(href|src|action|formaction|xlink:href|poster|background|data)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $content, $matches, PREG_SET_ORDER ) ) {
+				return false;
+			}
+
+			foreach ( $matches as $m ) {
+				$attr  = strtolower( $m[1] );
+				$value = '' !== $m[2] ? $m[2] : ( isset( $m[3] ) && '' !== $m[3] ? $m[3] : ( isset( $m[4] ) ? $m[4] : '' ) );
+				// Normalise the value before checking.
+				$value = preg_replace_callback(
+					'/&#(x[0-9a-f]+|[0-9]+);?/i',
+					static function ( $e ) {
+						$code = 'x' === strtolower( $e[1][0] ) ? hexdec( substr( $e[1], 1 ) ) : (int) $e[1];
+						return $code > 0 && $code < 128 ? chr( $code ) : '';
+					},
+					$value
+				);
+				$value = html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				$value = strtolower( preg_replace( '/[\x00-\x20\x7f]+/', '', $value ) );
+
+				if ( 0 === strpos( $value, 'javascript:' ) || 0 === strpos( $value, 'vbscript:' ) || 0 === strpos( $value, 'data:text/html' ) ) {
+					return true;
+				}
+				if ( 0 === strpos( $value, 'data:' ) && ! ( 'src' === $attr && 0 === strpos( $value, 'data:image/' ) ) ) {
+					return true;
+				}
 			}
 
 			return false;
@@ -144,12 +224,15 @@ if ( ! class_exists( 'WFFN_Content_Validator' ) ) {
 		public static function get_allowed_image_hosts() {
 			return array(
 				'd3ldyx3r2ad3ic.cloudfront.net',
+				'gettemplates.funnelkit.com',
+				'templates.funnelkit.com',
 				'www.w3.org',
 				'youtu.be',
 				'www.youtube.com',
 				'vimeo.com',
 				'videopress.com',
 				'dailymotion.com',
+				'www.dailymotion.com',
 			);
 		}
 
@@ -171,10 +254,24 @@ if ( ! class_exists( 'WFFN_Content_Validator' ) ) {
 		}
 
 		/**
-		 * Walk a decoded template response array and scan every string value for HTTP
-		 * URLs — both standalone values and URLs embedded inside larger strings (e.g.
-		 * Divi5 block content). Any URL whose host is not in the image CDN allowlist
-		 * is stripped and counted. Caller should abort on count >= 1 (zero tolerance).
+		 * Number of stripped foreign URLs at which an import is aborted.
+		 *
+		 * @return int
+		 */
+		public static function get_alien_url_threshold() {
+			/**
+			 * Abort an import once this many foreign URLs were stripped from the template response.
+			 *
+			 * @param int $threshold Default 5. Use 1 for zero tolerance.
+			 */
+			return max( 1, (int) apply_filters( 'fk_template_alien_url_threshold', 5 ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- one fk_ filter shared by the Lite, checkout and upsell importers.
+		}
+
+		/**
+		 * Walk a decoded template response array and scan every string value for URLs,
+		 * including URLs embedded inside larger strings (e.g. Divi5 block content). Any URL
+		 * that is not allowed is stripped and counted. Callers abort once the count reaches
+		 * self::get_alien_url_threshold().
 		 *
 		 * @param array $data Decoded JSON response array, passed by reference.
 		 * @return int Number of alien URLs stripped.
@@ -192,23 +289,48 @@ if ( ! class_exists( 'WFFN_Content_Validator' ) ) {
 			array_walk_recursive(
 				$data,
 				function ( &$value, $key ) use ( $allowed_hosts, &$alien_count ) {
-					if ( ! is_string( $value ) || false === strpos( $value, 'http' ) ) {
+					if ( ! is_string( $value ) || '' === $value ) {
 						return;
 					}
 
-					// Extract every http(s) URL embedded anywhere in the string.
-					if ( ! preg_match_all( '#https?://[^\s\'"<>\\\\]+#i', $value, $matches ) ) {
-						return;
+					// Normalise slashes before scanning.
+					$scan    = str_replace( '\/', '/', $value );
+					$checked = $alien_count;
+
+					// URL schemes that are not allowed.
+					if ( preg_match_all( '#(?<=[="\'(])\s*(?:java\s*script\s*:|vbscript\s*:|data:text/html)#i', $scan, $m ) ) {
+						$scan         = preg_replace( '#(?<=[="\'(])\s*(?:java\s*script\s*:|vbscript\s*:|data:text/html)#i', '', $scan );
+						$alien_count += count( $m[0] );
 					}
 
-					foreach ( $matches[0] as $url ) {
-						$host = strtolower( rtrim( (string) wp_parse_url( $url, PHP_URL_HOST ), '.' ) );
-						if ( empty( $host ) || in_array( $host, $allowed_hosts, true ) ) {
-							continue;
+					// Protocol-relative URLs.
+					if ( false !== strpos( $scan, '//' ) && preg_match_all( '#(?:(?<=[="\'(])|^)\s*(//[a-z0-9][a-z0-9.\-]*\.[a-z0-9\-]+(?::\d+)?(?:[/?\#][^\s\'"<>\\\\)]*)?)#i', $scan, $matches ) ) {
+						foreach ( $matches[1] as $url ) {
+							$host = strtolower( rtrim( (string) wp_parse_url( 'https:' . $url, PHP_URL_HOST ), '.' ) );
+							if ( empty( $host ) || in_array( $host, $allowed_hosts, true ) ) {
+								continue;
+							}
+							$scan = str_replace( $url, '', $scan );
+							$alien_count++;
 						}
+					}
 
-						$value = str_replace( $url, '', $value );
-						$alien_count++;
+					// Every http(s) URL embedded anywhere in the string.
+					if ( false !== strpos( $scan, 'http' ) && preg_match_all( '#https?://[^\s\'"<>\\\\]+#i', $scan, $matches ) ) {
+						foreach ( $matches[0] as $url ) {
+							$host = strtolower( rtrim( (string) wp_parse_url( $url, PHP_URL_HOST ), '.' ) );
+							if ( empty( $host ) || in_array( $host, $allowed_hosts, true ) ) {
+								continue;
+							}
+
+							$scan = str_replace( $url, '', $scan );
+							$alien_count++;
+						}
+					}
+
+					// Leave clean values byte-for-byte as they were.
+					if ( $alien_count > $checked ) {
+						$value = $scan;
 					}
 				}
 			);
