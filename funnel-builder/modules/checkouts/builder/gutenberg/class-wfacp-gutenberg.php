@@ -220,7 +220,7 @@ if ( ! class_exists( 'WFACP_GutenBerg' ) ) {
 
 			if ( $post_id > 0 ) {
 				$post = get_post( $post_id );
-				if ( ! is_null( $post ) && $post->post_type === $post_type ) {
+				if ( ! is_null( $post ) && $post->post_type === $post_type && WFACP_Common::is_checkout_post_accessible( $post_id ) ) {
 					WFACP_Common::set_id( $post_id );
 					WFACP_Core()->template_loader->load_template( $post_id );
 					add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_block_editor_assets' ) );

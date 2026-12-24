@@ -48,9 +48,9 @@ if ( ! class_exists( 'WFACP_Analytics_TikTok' ) ) {
 				if ( $item['data'] instanceof WC_Product ) {
 					$item_id         = $this->get_cart_item_id( $item );
 					$item_id         = $this->get_product_content_id( $item_id );
-					$sub_inner_total = $item['line_subtotal'];
+					$sub_inner_total = isset( $item['line_subtotal'] ) ? $item['line_subtotal'] : 0;
 					if ( ! wc_string_to_bool( $this->exclude_tax ) ) {
-						$sub_inner_total += $item['line_subtotal_tax'];
+						$sub_inner_total += isset( $item['line_subtotal_tax'] ) ? $item['line_subtotal_tax'] : 0;
 					}
 					$sub_inner_total = $this->number_format( $sub_inner_total );
 
@@ -86,9 +86,9 @@ if ( ! class_exists( 'WFACP_Analytics_TikTok' ) ) {
 
 			$item_id = $this->get_product_content_id( $item_id );
 
-			$sub_total = $cart_item['line_subtotal'];
+			$sub_total = isset( $cart_item['line_subtotal'] ) ? $cart_item['line_subtotal'] : 0;
 			if ( ! wc_string_to_bool( $this->exclude_tax ) ) {
-				$sub_total += $cart_item['line_subtotal_tax'];
+				$sub_total += isset( $cart_item['line_subtotal_tax'] ) ? $cart_item['line_subtotal_tax'] : 0;
 			}
 
 			$sub_total       = $this->number_format( $sub_total );

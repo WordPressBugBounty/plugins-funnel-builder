@@ -4,8 +4,8 @@ Tags: woocommerce checkout, checkout, funnel builder, order bump, upsell
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.20.0.2
-License: GPLv3 
+Stable tag: 3.20.0.3
+License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
 Create high-converting WooCommerce checkout pages, thank you pages & sales funnels with the highest-rated WordPress funnel builder.
@@ -432,11 +432,14 @@ Reach our [Support Team](https://funnelkit.com/support/). We answer questions on
 
 == Change log ==
 
+= 3.20.0.3 =
+* Improved: Checkout: Improved compatibility with PayPal for WooCommerce by Angell EYE. (#10429)
+* Improved: Funnel: Improved compatibility with Bricks Builder. (#10406)
+* Fixed: Optin: Better handling for optin submissions for existing emails. (#10482)
 
 = 3.20.0.2 =
 * Improved: Checkout: Improved WooCommerce notice display and country field behaviour on the checkout page.
 * Improved: Funnel: Updated compatibility with Divi 5 and Elementor.
-* Improved: Other minor improvements.
 
 = 3.20.0.1 =
 * Improved: Bundles: Compatibility with the OceanWP theme on Bundles Product Page. (#372)

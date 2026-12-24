@@ -2114,7 +2114,7 @@ class Cart {
 		}
 		// A posted id that names no bundle (malformed, or deleted) is treated as no id:
 		// the configure-first check below still applies.
-		if ( '' !== $posted && null !== Bundle_Store::get_config( $posted ) ) {
+		if ( '' !== $posted && null !== Bundle_Store::get_config( $posted ) && ( '' !== Request_Context::text( 'wffn_bundles_bundle_id' ) || self::$in_process || self::offers_bundle( $posted, (int) $product_id, (int) $variation_id ) ) ) {
 			// A form naming a bundle the page no longer offers here (paused, out of its window
 			// or audience, another product's) sells nothing rather than the product alone.
 			if ( ! self::$in_process && Request_Context::text( 'wffn_bundles_bundle_id' ) === $posted && ! self::offers_bundle( $posted, (int) $product_id, (int) $variation_id ) ) {
@@ -2928,6 +2928,9 @@ class Cart {
 			$rule   = Frequently_Bought_Together::rule( $dc );
 			$placed = array();
 			$as_set = self::fbt_host_on( $selection );
+			if ( ! $as_set ) {
+				add_filter( 'wffn_bundles_allow_bare_add', '__return_true', 999 );
+			}
 			foreach ( $members as $m ) {
 				// Without the viewed product it is no set: each product goes in on its own, at its own price.
 				$key = self::validated_add_to_cart(
@@ -2966,6 +2969,7 @@ class Cart {
 				}
 				$placed[ $key ] = ( $placed[ $key ] ?? 0 ) + (int) $m['qty'];
 			}
+			remove_filter( 'wffn_bundles_allow_bare_add', '__return_true', 999 );
 			$added += count( $placed );
 		} elseif ( Bundle_Store::TYPE_FIXED_BUNDLES === $type && count( $members ) > 1 ) {
 			// Only Fixed Bundles group: a container line carries the whole price and
@@ -3272,7 +3276,7 @@ class Cart {
 		// A qualifying purchase, so an add-on rides along through the same seam the
 		// bundle path uses, on a selection carrying only the anchor.
 		$bundle_id = Controller::param( 'bundle' );
-		$bundle    = '' !== $bundle_id ? Bundle_Store::get_config( $bundle_id ) : null;
+		$bundle    = '' !== $bundle_id && self::offers_bundle( $bundle_id, $product_id, $variation_id ) ? Bundle_Store::get_config( $bundle_id ) : null;
 		$raw_extras  = Controller::raw( 'selection' );
 		$posted      = Controller::decode_json( $raw_extras ) ?? array();
 		$extras_code = self::validate_payload( $raw_extras, $posted );

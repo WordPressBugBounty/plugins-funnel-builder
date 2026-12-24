@@ -47,9 +47,9 @@ if ( ! class_exists( 'WFACP_Analytics_Pixel' ) ) {
 				if ( $item['data'] instanceof WC_Product ) {
 					$item_id         = $this->get_cart_item_id( $item );
 					$item_id         = $this->get_product_content_id( $item_id );
-					$sub_inner_total = apply_filters( 'wfacp_add_to_cart_tracking_line_subtotal', $item['line_subtotal'], 'pixel', $this->admin_general_settings );
+					$sub_inner_total = apply_filters( 'wfacp_add_to_cart_tracking_line_subtotal', isset( $item['line_subtotal'] ) ? $item['line_subtotal'] : 0, 'pixel', $this->admin_general_settings );
 					if ( ! wc_string_to_bool( $this->exclude_tax ) ) {
-						$sub_inner_total += $item['line_subtotal_tax'];
+						$sub_inner_total += isset( $item['line_subtotal_tax'] ) ? $item['line_subtotal_tax'] : 0;
 					}
 					$sub_inner_total = $this->number_format( $sub_inner_total );
 					if ( true === $this->is_fb_enable_content_on() ) {
@@ -92,10 +92,10 @@ if ( ! class_exists( 'WFACP_Analytics_Pixel' ) ) {
 			}
 			$item_id   = $this->get_cart_item_id( $cart_item );
 			$item_id   = $this->get_product_content_id( $item_id );
-			$sub_total = apply_filters( 'wfacp_add_to_cart_tracking_line_subtotal', $cart_item['line_subtotal'], 'pixel', $this->admin_general_settings );
+			$sub_total = apply_filters( 'wfacp_add_to_cart_tracking_line_subtotal', isset( $cart_item['line_subtotal'] ) ? $cart_item['line_subtotal'] : 0, 'pixel', $this->admin_general_settings );
 
 			if ( ! wc_string_to_bool( $this->exclude_tax ) ) {
-				$sub_total += $cart_item['line_subtotal_tax'];
+				$sub_total += isset( $cart_item['line_subtotal_tax'] ) ? $cart_item['line_subtotal_tax'] : 0;
 			}
 			$product_plugin = 'FunnelKit Checkout';
 			if ( isset( $cart_item['_wfob_product'] ) ) {

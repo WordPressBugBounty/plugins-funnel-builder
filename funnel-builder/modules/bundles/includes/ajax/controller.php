@@ -73,11 +73,18 @@ class Controller {
 	}
 
 	/**
-	 * Verify the shared nonce; emits -1 and dies on failure.
+	 * Verify the shared nonce for a logged-in user; emits -1 and dies on failure.
+	 *
+	 * A logged-out shopper is not asked for it. Their nonce is one value shared by every
+	 * guest and printed on every product page, so it proves nothing, and a full-page
+	 * cache keeps serving it after it expires. WooCommerce's own add to cart takes none.
 	 *
 	 * @return void
 	 */
 	public static function verify() {
+		if ( ! is_user_logged_in() ) {
+			return;
+		}
 		if ( ! Request_Context::active() ) {
 			check_ajax_referer( self::NONCE, 'nonce' );
 			return;

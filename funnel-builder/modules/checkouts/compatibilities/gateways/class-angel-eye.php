@@ -190,13 +190,11 @@ if ( ! class_exists( 'WFACP_Compatibility_With_Angel_Eye' ) ) {
 					if ( isset( $_POST['wfacp_embed_form_page_id'] ) && '' !== sanitize_text_field( wp_unslash( $_POST['wfacp_embed_form_page_id'] ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Payment gateway callback, nonce verification handled by payment gateway.
 						$aero_id = absint( wp_unslash( $_POST['wfacp_embed_form_page_id'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Payment gateway callback, nonce verification handled by payment gateway.
 						$url     = get_the_permalink( $aero_id );
-					} else {
-						$url = wc_get_checkout_url();
 					}
 				} else {
 					$aero_id = isset( $_POST['wfacp_id'] ) ? absint( wp_unslash( $_POST['wfacp_id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Payment gateway callback, nonce verification handled by payment gateway.
 					if ( isset( $_POST['wfacp_embed_page_id'] ) && '' !== sanitize_text_field( wp_unslash( $_POST['wfacp_embed_page_id'] ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Payment gateway callback, nonce verification handled by payment gateway.
-						$aero_id = absint( wp_unslash( $_POST['wfacp_embed_form_page_id'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Payment gateway callback, nonce verification handled by payment gateway.
+						$aero_id = absint( wp_unslash( $_POST['wfacp_embed_page_id'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Payment gateway callback, nonce verification handled by payment gateway.
 					}
 					$url = get_the_permalink( $aero_id );
 				}

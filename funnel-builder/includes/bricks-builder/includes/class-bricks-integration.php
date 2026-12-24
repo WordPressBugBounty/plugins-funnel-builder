@@ -514,7 +514,13 @@ if ( ! class_exists( '\FunnelKit\Bricks_Integration' ) ) {
 
 			foreach ( $shortcodes as $shortcode ) {
 				if ( has_shortcode( $content, $shortcode ) ) {
-					return do_shortcode( $content );
+					global $shortcode_tags;
+					$registered     = $shortcode_tags;
+					$shortcode_tags = array_intersect_key( $registered, array_flip( preg_grep( '/^wfty_/', array_keys( $registered ) ) ) );
+					$content        = do_shortcode( $content );
+					$shortcode_tags = $registered;
+
+					return $content;
 				}
 			}
 

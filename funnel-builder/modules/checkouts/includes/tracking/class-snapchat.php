@@ -89,9 +89,9 @@ if ( ! class_exists( 'WFACP_Analytics_SnapChat' ) ) {
 			}
 
 
-			$sub_total = $cart_item['line_subtotal'];
+			$sub_total = isset( $cart_item['line_subtotal'] ) ? $cart_item['line_subtotal'] : 0;
 			if ( ! wc_string_to_bool( $this->exclude_tax ) ) {
-				$sub_total += $cart_item['line_subtotal_tax'];
+				$sub_total += isset( $cart_item['line_subtotal_tax'] ) ? $cart_item['line_subtotal_tax'] : 0;
 			}
 			$product_plugin = 'FunnelKit Checkout';
 			if ( isset( $cart_item['_wfob_product'] ) ) {

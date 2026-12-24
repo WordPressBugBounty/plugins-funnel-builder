@@ -207,11 +207,11 @@ if ( ! class_exists( 'WFACP_Analytics_GA' ) ) {
 				}
 
 				if ( true === $is_cart ) {
-					$sub_total = $cart_item['line_subtotal'];
+					$sub_total = isset( $cart_item['line_subtotal'] ) ? $cart_item['line_subtotal'] : 0;
 					$sub_total = $this->number_format( $sub_total );
 					$price     = $sub_total;
 				} else {
-					$sub_total = $cart_item['line_subtotal'];
+					$sub_total = isset( $cart_item['line_subtotal'] ) ? $cart_item['line_subtotal'] : 0;
 					$sub_total = $this->number_format( $sub_total );
 					$price     = $sub_total;
 					$quantity  = absint( $cart_item['quantity'] );

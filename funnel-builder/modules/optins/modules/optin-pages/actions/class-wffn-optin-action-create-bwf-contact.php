@@ -63,8 +63,11 @@ if ( ! class_exists( 'WFFN_Optin_Action_Create_BWF_Contact' ) ) {
 				}
 			}
 
-			/** Anonymous visitor matched an existing contact by email: never overwrite stored data */
-			$fill_only_empty = ( 0 === $user_id && $bwf_contact instanceof WooFunnels_Contact && $bwf_contact->get_id() > 0 );
+			/** Matched an existing contact that is not the visitor's own (anonymous, or logged in without a linked contact): never overwrite stored data */
+			$fill_only_empty = ( $bwf_contact instanceof WooFunnels_Contact && $bwf_contact->get_id() > 0 );
+			if ( $fill_only_empty && $user_id > 0 && ( $bwf_contact->get_wpid() === $user_id || 0 === strcasecmp( (string) $bwf_contact->get_email(), (string) $current_user->user_email ) ) ) {
+				$fill_only_empty = false;
+			}
 
 			if ( class_exists( 'WFFN_Optin_Form_Field_Phone' ) ) {
 				$phone_no = $this->get_optin_data( WFFN_Optin_Pages::WFOP_PHONE_FIELD_SLUG );
